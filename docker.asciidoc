@@ -1,0 +1,145 @@
+1. Instalace
+   (viz https://docs-stage.docker.com/engine/installation/linux/ubuntulinux/)
+
+   $ sudo apt-get update
+   $ sudo apt-get install apt-transport-https ca-certificates
+
+   Přidání GPG klíče
+   $ sudo apt-key adv --keyserver hkp://p80.pool.sks-keyservers.net:80 --recv-keys 58118E89F3A912897C070ADBF76221572C52609D
+
+   Přidání zdroje pro danou verzi Ubuntu
+   $ sudo vim /etc/apt/sources.list.d/docker.list
+   vložení
+   deb https://apt.dockerproject.org/repo ubuntu-trusty main
+
+   $ sudo apt-get update
+
+   Případné odstranění starého repozitáře
+   $ sudo apt-get purge lxc-docker
+
+   Kontrola repozitáře, z kterého se bude Docker instalovat
+   $ apt-cache policy docker-engine
+
+   Instalace doporučených balíků
+   $ sudo apt-get install linux-image-extra-$(uname -r) linux-image-extra-virtual
+
+   Instalace Dockeru
+   $ sudo apt-get update
+   $ sudo apt-get install docker-engine
+
+   Kontrola instalace
+   $ sudo service docker start
+   $ sudo docker run hello-world
+
+   Správa Dockeru pod non-root uživatelem
+   (viz https://docs.docker.com/engine/installation/linux/linux-postinstall/#manage-docker-as-a-non-root-user)
+
+   Povolení Docker Engine API
+   $ sudo vim /lib/systemd/system/docker.service
+   změnit
+   ExecStart=/usr/bin/dockerd -H fd://
+   na
+   ExecStart=/usr/bin/dockerd -H fd:// -H tcp://0.0.0.0:4243
+
+2. Instalace Docker Compose
+   (viz https://docs.docker.com/compose/install/)
+
+   $ sudo -i
+   # curl -L https://github.com/docker/compose/releases/download/1.12.0/docker-compose-`uname -s`-`uname -m` > /usr/local/bin/docker-compose
+   # chmod +x /usr/local/bin/docker-compose
+
+3. Instalace Docker Registry
+   (viz https://docs.docker.com/registry/deploying)
+
+   Instalace Ubuntu 16.04 LTS 64-bit
+   - název počítače "docker.trigema.cz"
+   - uživatel "docker"
+
+   Instalace Dockeru a Docker Compose
+
+   Vytvoření adresářové struktury
+   $ sudo -i
+   # mkdir -p /etc/docker/registry/{auth,certs}
+   # mkdir -p /var/lib/docker-registry
+
+   Zkopírování SSL certifikátu a klíče
+   # scp root@web.trigema.cz:/etc/apache2/ssl/server.{crt,key} /etc/docker/registry/certs
+
+   Vytvoření souboru pro autentizaci
+   # docker run --entrypoint htpasswd registry:2 -Bbn docker 'R3p0z!t6r' > /etc/docker/registry/auth/htpasswd
+
+   Vytvoření docker-compose.yml souboru
+   $ mkdir -p ~/Dockerfiles/registry
+   $ vim ~/Dockerfiles/registry/docker-compose.yml
+
+   registry:
+     restart: always
+     image: registry:2
+     ports:
+       - 5000:5000
+     environment:
+       REGISTRY_HTTP_TLS_CERTIFICATE: /certs/server.crt
+       REGISTRY_HTTP_TLS_KEY: /certs/server.key
+       REGISTRY_AUTH: htpasswd
+       REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+       REGISTRY_AUTH_HTPASSWD_REALM: Registry Realm
+     volumes:
+       - /var/lib/docker-registry:/var/lib/registry
+       - /etc/docker/registry/certs:/certs
+       - /etc/docker/registry/auth:/auth
+
+   Spuštění služby
+   $ cd ~/Dockerfiles/registry
+   $ docker-compose up -d
+
+   Sestavení obrazu a uložení do registru
+   $ cd ~/Dockerfiles/<IMAGE_NAME>
+   $ docker build -t localhost:5000/<IMAGE_NAME> .
+   $ docker push localhost:5000/<IMAGE_NAME>
+
+   Stažení obrazu z Docker Hub a uložení do registru
+   $ docker login localhost:5000
+   $ docker pull hello-world
+   $ docker tag hello-world localhost:5000/hello-world
+   $ docker push localhost:5000/hello-world
+   $ docker pull localhost:5000/hello-world
+
+   Stažení obrazu z registru
+   $ sudo docker login docker.trigema.cz:5000
+   $ sudo docker pull docker.trigema.cz:5000/hello-world
+
+4. Odstranění problémů s DNS uvnitř kontejneru
+   (viz https://development.robinwinslow.uk/2016/06/23/fix-docker-networking-dns/)
+
+   $ sudo vim /etc/docker/daemon.json
+
+   {
+       "dns": ["192.168.1.95", "192.168.1.70", "192.168.1.99"]
+   }
+
+5. Spuštění příkazu v existujícím kontejneru
+
+   Zjištění ID kontejneru
+   $ sudo docker ps
+
+   Spuštění příkazu
+   $ sudo docker exec -t -i <CONTAINER_ID> bash
+
+6. Zobrazení logu kontejneru
+
+   $ sudo docker logs -f -t --tail 50 <CONTAINER_ID>
+
+   nebo zjistit cestu k logu:
+   $ sudo docker inspect --format='{{.LogPath}}' <CONTAINER_ID>
+
+7. Zkopírování souboru z kontejneru
+
+   $ sudo docker cp <CONTAINER_ID>:<CONTAINER_PATH> <HOST_PATH>
+
+8. Zjištění ID obrazu v registru a staženého obrazu na serveru
+
+   ID obrazu v registru
+   $ curl -s -H "Accept: application/vnd.docker.distribution.manifest.v2+json" -X GET -u <USERNAME>:<ESCAPED_PASSWORD> https://docker.trigema.cz:5000/v2/<IMAGE_NAME>/manifests/latest | gawk 'match($0, /"digest":\s*"([^"]+)"/, matches) { print matches[1]; }' | head -1
+
+   ID staženého obrazu na serveru
+   $ echo <ESCAPED_PASSWORD> | sudo -S docker inspect docker.trigema.cz:5000/<IMAGE_NAME> 2>/dev/null | gawk 'match($0, /"Id":\s*"([^"]+)"/, matches) { print matches[1]; }'
